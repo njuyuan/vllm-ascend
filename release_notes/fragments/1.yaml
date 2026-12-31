@@ -1,0 +1,4 @@
+pr: 1
+entries:
+  - category: feature
+    text: Users can now set `--eplb-config.policy zepp` to place expert replicas for node locality, route tokens with the relaxed load bound in `additional_config.eplb_config.zepp_config.router_c`, and repair intra-node imbalance with expert swaps.
