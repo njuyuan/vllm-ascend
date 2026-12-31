@@ -369,6 +369,42 @@ class StairConfig:
         return self
 
 
+@config(config=ConfigDict(frozen=True))
+class ZeppConfig:
+    """Tuning for the Zepp EPLB policy.
+
+    Attributes:
+        router_c: Relaxed replica-load slack. Routing and the intra-node swap
+            band both use this ratio. ``0.25`` matches the Zepp reference.
+        swap: When true, a rebalance first tries intra-node swaps and keeps
+            the current map if every node is already inside the band.
+        ranks_per_node: EP ranks on one node. ``0`` infers the value from
+            ``parallel_config.local_world_size``.
+    """
+
+    router_c: float = 0.25
+    swap: bool = True
+    ranks_per_node: int = 0
+
+    @field_validator("router_c", "ranks_per_node", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("zepp_config numeric fields must not be booleans")
+        return value
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if not math.isfinite(self.router_c) or not 0.0 <= self.router_c <= 1.0:
+            raise ValueError("zepp_config.router_c must be between 0 and 1")
+        scaled = self.router_c * (1 << 16)
+        if abs(scaled - round(scaled)) >= 1e-6:
+            raise ValueError("zepp_config.router_c must be a dyadic rational")
+        if self.ranks_per_node < 0:
+            raise ValueError("zepp_config.ranks_per_node must be 0 or positive")
+        return self
+
+
 @config
 class AscendWarmupConfig:
     """Configuration for startup warmup that overlaps weight loading.
@@ -398,8 +434,11 @@ def validate_expert_placement_path(path: Any, field_name: str = "eplb_config.exp
 # Keys of additional_config.eplb_config (and of its stair_config) that the
 # Model Runner V2 EPLB supports. Any other key is warned about and left out of
 # the typed config.
-_V2_EPLB_CONFIG_FIELDS = frozenset({"load_collection_phase", "mode", "expert_placement_path", "stair_config"})
+_V2_EPLB_CONFIG_FIELDS = frozenset(
+    {"load_collection_phase", "mode", "expert_placement_path", "stair_config", "zepp_config"}
+)
 _V2_STAIR_CONFIG_FIELDS = frozenset(StairConfig.__dataclass_fields__)
+_V2_ZEPP_CONFIG_FIELDS = frozenset(ZeppConfig.__dataclass_fields__)
 
 
 @config
@@ -411,6 +450,7 @@ class EplbConfig:
     load_collection_phase: str = "all"
     mode: Literal["dynamic", "static"] = "dynamic"
     stair_config: StairConfig = dataclasses.field(default_factory=StairConfig)
+    zepp_config: ZeppConfig = dataclasses.field(default_factory=ZeppConfig)
     expert_placement_path: str | None = None
 
     @classmethod
@@ -427,17 +467,26 @@ class EplbConfig:
             raise TypeError("additional_config.eplb_config must be a dictionary.")
         unsupported_fields = sorted(set(eplb_config) - _V2_EPLB_CONFIG_FIELDS)
         stair_config = eplb_config.get("stair_config")
+        zepp_config = eplb_config.get("zepp_config")
         unsupported_stair_fields = (
             sorted(set(stair_config) - _V2_STAIR_CONFIG_FIELDS) if isinstance(stair_config, dict) else []
         )
-        if unsupported_fields or unsupported_stair_fields:
-            ignored_fields = unsupported_fields + [f"stair_config.{field}" for field in unsupported_stair_fields]
+        unsupported_zepp_fields = (
+            sorted(set(zepp_config) - _V2_ZEPP_CONFIG_FIELDS) if isinstance(zepp_config, dict) else []
+        )
+        if unsupported_fields or unsupported_stair_fields or unsupported_zepp_fields:
+            ignored_fields = (
+                unsupported_fields
+                + [f"stair_config.{field}" for field in unsupported_stair_fields]
+                + [f"zepp_config.{field}" for field in unsupported_zepp_fields]
+            )
             # warning_once drops repeated messages, so it takes one formatted
             # string: its arguments have to be hashable, and lists are not.
             message = (
                 "Model Runner V2 EPLB currently supports only these parameters: "
                 f"additional_config.eplb_config fields {sorted(_V2_EPLB_CONFIG_FIELDS)}; "
-                f"stair_config fields {sorted(_V2_STAIR_CONFIG_FIELDS)}. "
+                f"stair_config fields {sorted(_V2_STAIR_CONFIG_FIELDS)}; "
+                f"zepp_config fields {sorted(_V2_ZEPP_CONFIG_FIELDS)}. "
                 f"The following parameters are unsupported and will be ignored: {ignored_fields}."
             )
             logger.warning_once(message)
@@ -445,6 +494,10 @@ class EplbConfig:
             if isinstance(stair_config, dict):
                 fields["stair_config"] = {
                     key: value for key, value in stair_config.items() if key in _V2_STAIR_CONFIG_FIELDS
+                }
+            if isinstance(zepp_config, dict):
+                fields["zepp_config"] = {
+                    key: value for key, value in zepp_config.items() if key in _V2_ZEPP_CONFIG_FIELDS
                 }
             eplb_config = fields
         return cls(**eplb_config)  # type: ignore[call-arg]

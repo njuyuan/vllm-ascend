@@ -231,7 +231,7 @@ vLLM Ascend uses the upstream `EPLBConfig` fields:
 | `step_interval` | No | positive integer | `3000` | Interval between expert rearrangements. If it exceeds `window_size`, only the last `window_size` steps of metrics are used. |
 | `num_redundant_experts` | No | non-negative integer | `0` | Number of redundant physical experts. Must be `0` on A2. `(num_experts + num_redundant_experts)` must be divisible by the expert-parallel size. |
 | `use_async` | No | `true` / `false` | `true` | Ascend always runs EPLB asynchronously. `false` is normalized to `true` with a warning. |
-| `policy` | No | `stair`, `default` | `stair` on Ascend | Select `stair` for the Ascend policy or `default` for upstream-policy comparison experiments. |
+| `policy` | No | `stair`, `default`, `zepp` | `stair` on Ascend | Select `stair` for the Ascend policy, `zepp` for locality-first placement and relaxed-balance routing, or `default` for upstream-policy comparison experiments. |
 | `log_balancedness` | No | `true` / `false` | `false` | Log expert balancedness metrics. Incurs extra communication; recommended to leave disabled and only enable it temporarily when debugging. Do not set it in production configuration. |
 | `log_balancedness_interval` | No | positive integer | `1` | Interval between balancedness log entries. Only relevant when `log_balancedness` is explicitly enabled for debugging. |
 | `communicator` | No | `hixl`, `torch_gloo`, unset | Auto (`None`) on Ascend | Leave unset to use HIXL when available and Gloo otherwise; set `hixl` or `torch_gloo` to select a backend explicitly. |
@@ -255,11 +255,27 @@ above deviate from them, and when to do the same:
 These fields may also be passed together as JSON through `--eplb-config`.
 Keep upstream fields in `--eplb-config`; Ascend EPLB fields under
 `additional_config.eplb_config` are `load_collection_phase`, `mode`,
-`expert_placement_path`, and `stair_config`.
+`expert_placement_path`, `stair_config`, and `zepp_config`.
 
 Ascend extends the upstream `policy` field without adding a second selector.
 For example, use `--eplb-config.policy default` to run the upstream policy;
-omit it or set it to `stair` to run STAIR.
+omit it or set it to `stair` to run STAIR. Set `--eplb-config.policy zepp`
+to place replicas for node locality, route tokens with slack `router_c`, and
+repair intra-node imbalance with expert swaps.
+
+### Zepp Parameters
+
+`zepp` treats replica balance as a constraint and prefers local replicas.
+The CUDA fused dispatch kernels from the Zepp reference are not used; Ascend
+keeps the existing MoE communication path and applies the placement, routing,
+and swap decisions on that path. Graph capture uses a locality fallback that
+still prefers a local or same-node replica.
+
+| Parameter | Default | Range | Description |
+| --- | --- | --- | --- |
+| `router_c` | `0.25` | dyadic rational in `[0, 1]` | Allowed replica-load deviation from the fair share. The same ratio is the intra-node swap band. |
+| `swap` | `true` | boolean | Try intra-node swaps before a full replacement, and keep the current map while every node stays inside the band. |
+| `ranks_per_node` | `0` | `0` or positive | EP ranks on one node. `0` infers the value from `parallel_config.local_world_size`. |
 
 ### Static Deployment Import
 

@@ -8,6 +8,7 @@ from vllm.distributed.eplb.eplb_state import EplbLayerState
 from vllm.model_executor.layers.fused_moe.router.base_router import BaseRouter
 
 from vllm_ascend.distributed.eplb.eplb_state import AscendEplbLayerState
+from vllm_ascend.distributed.eplb.zepp.runtime import map_topk_with_zepp, zepp_routing_enabled
 from vllm_ascend.ops.fused_moe.eplb import use_allgather_eplb
 
 
@@ -39,4 +40,15 @@ class AscendEplbRouter(BaseRouter):
             routing_table = eplb_state.allgather_expert_replica_routing_table
         if routing_table is None:
             raise RuntimeError("Ascend EPLB expert replica routing table is not initialized.")
+        if zepp_routing_enabled() and not use_allgather_eplb():
+            logical_map = eplb_state.logical_to_physical_map
+            replica_count = eplb_state.logical_replica_count
+            if logical_map is None or replica_count is None:
+                raise RuntimeError("Zepp routing requires the committed logical expert maps.")
+            return map_topk_with_zepp(
+                topk_ids,
+                logical_map,
+                replica_count,
+                slots_per_rank=getattr(eplb_state, "local_expert_count", 0) or None,
+            )
         return torch.ops.vllm.ascend_eplb_map_to_physical(topk_ids, routing_table)
