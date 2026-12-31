@@ -158,7 +158,7 @@ class NPUPlatform(Platform):
         config = parallel_config.eplb_config
         if config.policy is None:
             config.policy = "stair"
-        if config.policy not in ("default", "stair"):
+        if config.policy not in ("default", "stair", "zepp"):
             raise ValueError(f"Unknown Ascend EPLB policy: {config.policy!r}")
         if config.communicator is None:
             select_provisional_eplb_communicator(config)

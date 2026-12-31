@@ -47,7 +47,7 @@ _PATCH_MARKER = "_vllm_ascend_eplb_patch"
 # Old async APIs pass one target layer at a time. Preserve the augmented full
 # target on its per-model communicator until the last workspace commit.
 _EXPLICIT_TRANSFER_TARGET_ATTR = "_vllm_ascend_explicit_transfer_target"
-_ASCEND_EPLB_POLICIES = ("default", "stair")
+_ASCEND_EPLB_POLICIES = ("default", "stair", "zepp")
 # Sentinel telling build_expert_params_mapping to omit redundant weight aliases
 # when static EPLB maps logical expert IDs directly to local slots.
 _STATIC_EXPERT_MAPPING_EP_SIZE = -1
@@ -281,7 +281,7 @@ def _patch_eplb_policy_config() -> None:
     policy_field = getattr(config_cls, "__dataclass_fields__", {}).get("policy")
     if policy_field is None:
         raise RuntimeError("Unsupported vLLM EPLB contract: policy field is missing.")
-    policy_type = Literal["default", "stair"]
+    policy_type = Literal["default", "stair", "zepp"]
     if get_args(policy_field.type) == _ASCEND_EPLB_POLICIES and policy_field.default == "stair":
         return
 
@@ -293,13 +293,14 @@ def _patch_eplb_policy_config() -> None:
 
     @wraps(original_validator)
     def _validate_with_stair(config):
-        if config.policy != "stair":
+        if config.policy not in ("stair", "zepp"):
             return original_validator(config)
+        saved_policy = config.policy
         config.policy = "default"
         try:
             return original_validator(config)
         finally:
-            config.policy = "stair"
+            config.policy = saved_policy
 
     validator.func = _validate_with_stair
 

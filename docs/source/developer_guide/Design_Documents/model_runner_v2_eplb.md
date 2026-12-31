@@ -101,7 +101,7 @@ in the layer hot path.
 
 When an upstream load window closes, the configured policy calculates a new
 placement — STAIR by default on Ascend, with the upstream `default` policy
-available for comparison experiments — and the upstream asynchronous worker
+and the Zepp locality policy available as alternatives — and the upstream asynchronous worker
 moves the changed layers' expert weights through the selected transport. The
 model-runner thread installs each published layer, commits its placement,
 and refreshes the device lookup before acknowledging the receive workspace.

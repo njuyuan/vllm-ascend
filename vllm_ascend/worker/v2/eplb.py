@@ -80,7 +80,11 @@ class AscendEPLBController(EPLBController):
             _clear_auto_selected(parallel_config.eplb_config)
         elif parallel_config.enable_eplb:
             stair_config = resolve_ascend_eplb_communicator(parallel_config, ascend_eplb_config)
-            self.eplb_policy = create_eplb_policy(parallel_config.eplb_config.policy, stair_config)
+            self.eplb_policy = create_eplb_policy(
+                parallel_config.eplb_config.policy,
+                stair_config,
+                ascend_eplb_config.zepp_config,
+            )
         self._load_collection_phase_matched = True
         self._snapshot: dict[str, Any] | None = None
         self._spec_config: Any | None = None
